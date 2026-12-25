@@ -568,6 +568,7 @@ for i, feat in features {
         AppGui.SetFont("s8 Norm", "Segoe UI")
         AppGui.Add("Text", "x" (x + 12) " y" rowY " w120 h21", "Cooldown wait:")
         global toxicPowderWbwWaitEdit := AppGui.AddEdit("x" (x + 132) " y" rowY " w70 h21", "10000")
+        toxicPowderWbwWaitEdit.OnEvent("Change", SaveWaitSettings)
         AppGui.Add("Text", "x" (x + 206) " y" (rowY + 2) " w30 h21", "ms")
         rowY += 24
     }
@@ -576,6 +577,7 @@ for i, feat in features {
         AppGui.SetFont("s8 Norm", "Segoe UI")
         AppGui.Add("Text", "x" (x + 12) " y" rowY " w120 h21", "Cooldown wait:")
         global beefTendonWaitEdit := AppGui.AddEdit("x" (x + 132) " y" rowY " w70 h21", "10000")
+        beefTendonWaitEdit.OnEvent("Change", SaveWaitSettings)
         AppGui.Add("Text", "x" (x + 206) " y" (rowY + 2) " w30 h21", "ms")
         rowY += 24
     }
@@ -607,6 +609,10 @@ AppGui.SetFont("s8 Norm", "Segoe UI")
 AppGui.Add("Text", "x12 y" rowY " w980", "Note: while any macro is active, the script sends Space once during 04:05 Asia/Ho_Chi_Minh (UTC+7) to close the Monthly Pass popup.")
 
 AppGui.Show("w1000")
+
+; The cooldown edits are created after LoadSettings() runs, so populate them
+; (and their saved INI values) now that the controls exist.
+ApplyLoadedWaitSettings()
 
 ; --- Close button hides the window instead of exiting ---
 AppGui.OnEvent("Close", (*) => AppGui.Hide())
@@ -1212,24 +1218,25 @@ SaveSettings() {
     }
 
     try {
-        toxicPowderWbwWait := 10000
+        ; Only persist the cooldown edits when their GUI controls exist,
+        ; otherwise a pre-GUI SaveSettings() would reset the saved values.
         if IsObject(toxicPowderWbwWaitEdit) {
+            toxicPowderWbwWait := 10000
             try toxicPowderWbwWait := Integer(toxicPowderWbwWaitEdit.Value)
             catch
                 toxicPowderWbwWait := 10000
+            toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
+            IniWrite(toxicPowderWbwWait, AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
         }
-        toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
 
-        beefTendonWait := 10000
         if IsObject(beefTendonWaitEdit) {
+            beefTendonWait := 10000
             try beefTendonWait := Integer(beefTendonWaitEdit.Value)
             catch
                 beefTendonWait := 10000
+            beefTendonWait := Max(0, beefTendonWait)
+            IniWrite(beefTendonWait, AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
         }
-        beefTendonWait := Max(0, beefTendonWait)
-
-        IniWrite(toxicPowderWbwWait, AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
-        IniWrite(beefTendonWait, AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
 
         IniWrite(profileName, AUTO_CODE_CONFIG, "META", "CurrentProfile")
         IniWrite(profilesText, AUTO_CODE_CONFIG, "META", "Profiles")
@@ -1251,7 +1258,6 @@ LoadSettings() {
     global autoCodeP1X, autoCodeP1Y, autoCodeP1Color, autoCodeP1Set
     global autoCodeP2X, autoCodeP2Y, autoCodeP2Set
     global autoCodeP3X, autoCodeP3Y, autoCodeP3Set
-    global toxicPowderWbwWaitEdit, beefTendonWaitEdit
 
     autoCodeProfiles := []
     defaultProfile := AutoCodeGetCurrentResolutionProfile()
@@ -1306,25 +1312,47 @@ LoadSettings() {
         AutoCodeLoadPointsForProfile(autoCodeCurrentProfile)
     }
 
-    try {
-        toxicPowderWbwWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit", "10000"))
-    }
-    catch {
-        toxicPowderWbwWait := 10000
-    }
-    toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
-    if IsObject(toxicPowderWbwWaitEdit)
-        toxicPowderWbwWaitEdit.Value := toxicPowderWbwWait
+    ; Cooldown waits are loaded later by ApplyLoadedWaitSettings(), once the
+    ; GUI edit controls actually exist (LoadSettings runs before the GUI is built).
+}
 
-    try {
-        beefTendonWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit", "10000"))
+; Reads the saved cooldown waits and pushes them into the GUI edit controls.
+; Must be called after the main GUI has been created.
+ApplyLoadedWaitSettings() {
+    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit, beefTendonWaitEdit
+
+    if IsObject(toxicPowderWbwWaitEdit) {
+        try toxicPowderWbwWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit", "10000"))
+        catch
+            toxicPowderWbwWait := 10000
+        toxicPowderWbwWaitEdit.Value := Max(0, toxicPowderWbwWait)
     }
-    catch {
-        beefTendonWait := 10000
+
+    if IsObject(beefTendonWaitEdit) {
+        try beefTendonWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit", "10000"))
+        catch
+            beefTendonWait := 10000
+        beefTendonWaitEdit.Value := Max(0, beefTendonWait)
     }
-    beefTendonWait := Max(0, beefTendonWait)
-    if IsObject(beefTendonWaitEdit)
-        beefTendonWaitEdit.Value := beefTendonWait
+}
+
+; Persists the cooldown wait inputs immediately when the user edits them.
+SaveWaitSettings(*) {
+    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit, beefTendonWaitEdit
+
+    if IsObject(toxicPowderWbwWaitEdit) {
+        try toxicPowderWbwWait := Integer(toxicPowderWbwWaitEdit.Value)
+        catch
+            return
+        IniWrite(Max(0, toxicPowderWbwWait), AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
+    }
+
+    if IsObject(beefTendonWaitEdit) {
+        try beefTendonWait := Integer(beefTendonWaitEdit.Value)
+        catch
+            return
+        IniWrite(Max(0, beefTendonWait), AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
+    }
 }
 
 AutoCodeHotkeysEnabled() {
