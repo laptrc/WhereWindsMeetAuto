@@ -67,6 +67,9 @@ global autoCodeProfiles := []
 global autoCodeCurrentProfile := ""
 global autoCodeProfileSyncing := false
 
+global toxicPowderWbwWaitEdit := 0
+global beefTendonWaitEdit := 0
+
 ; Loads the saved game window title (falls back to the default if missing/empty).
 LoadGameTitleSetting() {
     global GAME_TITLE, SETTINGS_INI
@@ -100,7 +103,7 @@ MigrateLegacyAutoCodeIni() {
 
 MigrateLegacyAutoCodeIni()
 
-AutoCodeLoadSettings()
+LoadSettings()
 
 LoadGameTitleSetting()
 
@@ -245,9 +248,16 @@ RunCatchFish(*) {
 }
 
 RunToxicPowderWBW(*) {
-    global stopRequested
+    global stopRequested, toxicPowderWbwWaitEdit
     if !StartMacro("Farm Toxic Powder (Wind Beneath Wings)")
         return
+    longWaitMs := 10000
+    if IsObject(toxicPowderWbwWaitEdit) {
+        try longWaitMs := Integer(toxicPowderWbwWaitEdit.Value)
+        catch
+            longWaitMs := 10000
+        longWaitMs := Max(0, longWaitMs)
+    }
     loop {
         if stopRequested
             break
@@ -258,7 +268,7 @@ RunToxicPowderWBW(*) {
         GameSend "q"
         SleepChecked 1500
         GameSend "1"
-        SleepChecked 10000
+        SleepChecked longWaitMs
     }
     StopMacro()
 }
@@ -287,9 +297,16 @@ RunToxicPowderSilkbind(*) {
 }
 
 RunBeefTendon(*) {
-    global stopRequested
+    global stopRequested, beefTendonWaitEdit
     if !StartMacro("Farm Beef Tendon")
         return
+    cooldownMs := 10000
+    if IsObject(beefTendonWaitEdit) {
+        try cooldownMs := Integer(beefTendonWaitEdit.Value)
+        catch
+            cooldownMs := 10000
+        cooldownMs := Max(0, cooldownMs)
+    }
     loop {
         if stopRequested
             break
@@ -319,7 +336,7 @@ RunBeefTendon(*) {
         GameHold("d", 500)
         GameHold("w", 1250)
         ; --- wait for cooldown ---
-        SleepChecked 10000
+        SleepChecked cooldownMs
     }
     StopMacro()
 }
@@ -546,6 +563,23 @@ for i, feat in features {
         lnk.OnEvent("Click", OpenLink)
         rowY += linkH
     }
+
+    if feat.name = "★ Farm Toxic Powder (Wind Beneath Wings)" {
+        AppGui.SetFont("s8 Norm", "Segoe UI")
+        AppGui.Add("Text", "x" (x + 12) " y" rowY " w120 h21", "Cooldown wait:")
+        global toxicPowderWbwWaitEdit := AppGui.AddEdit("x" (x + 132) " y" rowY " w70 h21", "10000")
+        AppGui.Add("Text", "x" (x + 206) " y" (rowY + 2) " w30 h21", "ms")
+        rowY += 24
+    }
+
+    if feat.name = "⚠️ Farm Beef Tendon" {
+        AppGui.SetFont("s8 Norm", "Segoe UI")
+        AppGui.Add("Text", "x" (x + 12) " y" rowY " w120 h21", "Cooldown wait:")
+        global beefTendonWaitEdit := AppGui.AddEdit("x" (x + 132) " y" rowY " w70 h21", "10000")
+        AppGui.Add("Text", "x" (x + 206) " y" (rowY + 2) " w30 h21", "ms")
+        rowY += 24
+    }
+
     rowY += 12
     colY[c] := rowY
 }
@@ -754,7 +788,7 @@ AutoCodeSwitchProfile(profileName) {
     AutoCodeLoadPointsForProfile(profileName)
     AutoCodeRefreshProfileOptions()
     AutoCodeRefreshPointLabels()
-    AutoCodeSaveSettings()
+    SaveSettings()
 }
 
 AutoCodeUseCurrentResolutionProfile() {
@@ -849,7 +883,7 @@ AutoCodeSetPoint(number) {
             autoCodeP3Set := true
     }
 
-    AutoCodeSaveSettings()
+    SaveSettings()
     AutoCodeRefreshPointLabels()
     ToolTip("Point " number " saved")
     SetTimer(() => ToolTip(), -1000)
@@ -1162,11 +1196,12 @@ AutoCodePointText(number) {
     return "Not set"
 }
 
-AutoCodeSaveSettings() {
+SaveSettings() {
     global AUTO_CODE_CONFIG, autoCodeProfiles, autoCodeCurrentProfile
     global autoCodeP1X, autoCodeP1Y, autoCodeP1Color, autoCodeP1Set
     global autoCodeP2X, autoCodeP2Y, autoCodeP2Set
     global autoCodeP3X, autoCodeP3Y, autoCodeP3Set
+    global toxicPowderWbwWaitEdit, beefTendonWaitEdit
 
     profileName := AutoCodeEnsureProfile(autoCodeCurrentProfile)
     autoCodeCurrentProfile := profileName
@@ -1177,6 +1212,25 @@ AutoCodeSaveSettings() {
     }
 
     try {
+        toxicPowderWbwWait := 10000
+        if IsObject(toxicPowderWbwWaitEdit) {
+            try toxicPowderWbwWait := Integer(toxicPowderWbwWaitEdit.Value)
+            catch
+                toxicPowderWbwWait := 10000
+        }
+        toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
+
+        beefTendonWait := 10000
+        if IsObject(beefTendonWaitEdit) {
+            try beefTendonWait := Integer(beefTendonWaitEdit.Value)
+            catch
+                beefTendonWait := 10000
+        }
+        beefTendonWait := Max(0, beefTendonWait)
+
+        IniWrite(toxicPowderWbwWait, AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
+        IniWrite(beefTendonWait, AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
+
         IniWrite(profileName, AUTO_CODE_CONFIG, "META", "CurrentProfile")
         IniWrite(profilesText, AUTO_CODE_CONFIG, "META", "Profiles")
         IniWrite(autoCodeP1X, AUTO_CODE_CONFIG, section, "P1X")
@@ -1192,11 +1246,12 @@ AutoCodeSaveSettings() {
     }
 }
 
-AutoCodeLoadSettings() {
+LoadSettings() {
     global AUTO_CODE_CONFIG, autoCodeProfiles, autoCodeCurrentProfile
     global autoCodeP1X, autoCodeP1Y, autoCodeP1Color, autoCodeP1Set
     global autoCodeP2X, autoCodeP2Y, autoCodeP2Set
     global autoCodeP3X, autoCodeP3Y, autoCodeP3Set
+    global toxicPowderWbwWaitEdit, beefTendonWaitEdit
 
     autoCodeProfiles := []
     defaultProfile := AutoCodeGetCurrentResolutionProfile()
@@ -1250,6 +1305,26 @@ AutoCodeLoadSettings() {
         AutoCodeEnsureProfile(autoCodeCurrentProfile)
         AutoCodeLoadPointsForProfile(autoCodeCurrentProfile)
     }
+
+    try {
+        toxicPowderWbwWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit", "10000"))
+    }
+    catch {
+        toxicPowderWbwWait := 10000
+    }
+    toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
+    if IsObject(toxicPowderWbwWaitEdit)
+        toxicPowderWbwWaitEdit.Value := toxicPowderWbwWait
+
+    try {
+        beefTendonWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit", "10000"))
+    }
+    catch {
+        beefTendonWait := 10000
+    }
+    beefTendonWait := Max(0, beefTendonWait)
+    if IsObject(beefTendonWaitEdit)
+        beefTendonWaitEdit.Value := beefTendonWait
 }
 
 AutoCodeHotkeysEnabled() {
