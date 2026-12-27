@@ -63,6 +63,7 @@ global autoCodeLineDelayEdit := 0
 global autoCodeP1Text := 0
 global autoCodeP2Text := 0
 global autoCodeP3Text := 0
+global autoCodeActiveText := 0
 global autoCodeProfiles := []
 global autoCodeCurrentProfile := ""
 global autoCodeProfileSyncing := false
@@ -626,8 +627,11 @@ A_TrayMenu.Default := "Show"
 ; =============================================================================
 
 UpdateUI() {
-    global activeMacro, activeLabel
-    activeLabel.Text := (activeMacro != "") ? activeMacro : "None"
+    global activeMacro, activeLabel, autoCodeActiveText
+    text := (activeMacro != "") ? activeMacro : "None"
+    activeLabel.Text := text
+    if IsObject(autoCodeActiveText)
+        autoCodeActiveText.Text := text
 }
 
 AutoDismissMonthlyPassPopup() {
@@ -649,57 +653,95 @@ AutoCodeShowGui() {
         AutoCodeCreateGui()
     AutoCodeRefreshProfileOptions()
     AutoCodeRefreshPointLabels()
-    autoCodeGui.Show("w320 h420")
+    autoCodeGui.Show("w1000")
     autoCodeGuiVisible := true
 }
 
 AutoCodeCreateGui() {
-    global autoCodeGui, autoCodeCodeBox, autoCodeProfileSelect, autoCodeDelayEdit, autoCodeLineDelayEdit
-    global autoCodeP1Text, autoCodeP2Text, autoCodeP3Text
+    global APP_TITLE, autoCodeGui, autoCodeCodeBox, autoCodeProfileSelect, autoCodeDelayEdit, autoCodeLineDelayEdit
+    global autoCodeP1Text, autoCodeP2Text, autoCodeP3Text, autoCodeActiveText
 
-    autoCodeGui := Gui("", "WWM Auto Code")
-    autoCodeGui.SetFont("s8 Bold", "Segoe UI")
-    autoCodeGui.AddText("x10 y8 w300 Center", "WHERE WINDS MEET - AUTO CODE")
-    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui := Gui("-Resize", APP_TITLE " — Auto Code")
 
-    autoCodeGui.AddText("x10 y30 w300", "Profile (by resolution):")
-    autoCodeProfileSelect := autoCodeGui.AddDropDownList("x10 y46 w200", [])
+    ; --- Profile row (mirrors the main window status row) ---
+    autoCodeGui.SetFont("s9 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x12 y15 w98", "Profile:")
+    autoCodeProfileSelect := autoCodeGui.AddDropDownList("x113 y12 w200", [])
     autoCodeProfileSelect.OnEvent("Change", AutoCodeOnProfileChanged)
-    btnUseCurrent := autoCodeGui.AddButton("x215 y45 w95 h24", "Use Current")
+    btnUseCurrent := autoCodeGui.Add("Button", "x321 y11 w95 h24", "Use Current")
     btnUseCurrent.OnEvent("Click", (*) => AutoCodeUseCurrentResolutionProfile())
+    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x424 y17 w570", "Profiles are named by resolution. F1/F2/F3 capture points for the selected one.")
 
-    autoCodeGui.AddText("x10 y78 w300", "Code List - One code per line:")
-    autoCodeCodeBox := autoCodeGui.AddEdit("x10 y96 w300 h105 Multi VScroll")
+    ; --- Divider ---
+    autoCodeGui.Add("Text", "x8 y40 w984 h1 +0x10")
 
-    autoCodeGui.AddText("x10 y218 w25", "P1:")
-    autoCodeP1Text := autoCodeGui.AddText("x38 y218 w145", AutoCodePointText(1))
-    btnP1 := autoCodeGui.AddButton("x205 y212 w105 h26", "SET (F1)")
+    ; --- Column headers (2 columns) ---
+    autoCodeGui.SetFont("s8 Bold", "Segoe UI")
+    autoCodeGui.Add("Text", "x12 y50 w294", "CODE LIST")
+    autoCodeGui.Add("Text", "x502 y50 w294", "POINTS")
+    autoCodeGui.Add("Text", "x804 y50 w184", "ACTION")
+
+    ; --- Left column: code list ---
+    autoCodeCodeBox := autoCodeGui.Add("Edit", "x12 y68 w480 h300 Multi VScroll")
+    btnFormat := autoCodeGui.Add("Button", "x12 y376 w480 h26", "FORMAT (keep only codes)")
+    btnFormat.OnEvent("Click", (*) => AutoCodeFormatCodeList())
+    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x12 y408 w480", "Paste anything — FORMAT keeps only the codes, one per line.")
+
+    ; --- Right column: point rows ---
+    autoCodeGui.SetFont("s9 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x502 y72 w28", "P1:")
+    autoCodeP1Text := autoCodeGui.AddText("x534 y72 w246 h22", AutoCodePointText(1))
+    btnP1 := autoCodeGui.Add("Button", "x790 y68 w95 h24", "SET (F1)")
     btnP1.OnEvent("Click", (*) => AutoCodeSetPointFromButton(1))
 
-    autoCodeGui.AddText("x10 y250 w25", "P2:")
-    autoCodeP2Text := autoCodeGui.AddText("x38 y250 w145", AutoCodePointText(2))
-    btnP2 := autoCodeGui.AddButton("x205 y244 w105 h26", "SET (F2)")
+    autoCodeGui.Add("Text", "x502 y104 w28", "P2:")
+    autoCodeP2Text := autoCodeGui.AddText("x534 y104 w246 h22", AutoCodePointText(2))
+    btnP2 := autoCodeGui.Add("Button", "x790 y100 w95 h24", "SET (F2)")
     btnP2.OnEvent("Click", (*) => AutoCodeSetPointFromButton(2))
 
-    autoCodeGui.AddText("x10 y282 w25", "P3:")
-    autoCodeP3Text := autoCodeGui.AddText("x38 y282 w145", AutoCodePointText(3))
-    btnP3 := autoCodeGui.AddButton("x205 y276 w105 h26", "SET (F3)")
+    autoCodeGui.Add("Text", "x502 y136 w28", "P3:")
+    autoCodeP3Text := autoCodeGui.AddText("x534 y136 w246 h22", AutoCodePointText(3))
+    btnP3 := autoCodeGui.Add("Button", "x790 y132 w95 h24", "SET (F3)")
     btnP3.OnEvent("Click", (*) => AutoCodeSetPointFromButton(3))
 
-    autoCodeGui.AddText("x10 y314 w45", "Action:")
-    autoCodeDelayEdit := autoCodeGui.AddEdit("x55 y310 w45", AUTO_CODE_ACTION_DELAY)
-    autoCodeGui.AddText("x103 y314 w18", "ms")
+    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x534 y166 w351 h30", "P1 = code input, P2 = redeem button, P3 = confirm. P1 colour is used to detect a successful redeem.")
 
-    autoCodeGui.AddText("x160 y314 w35", "Line:")
-    autoCodeLineDelayEdit := autoCodeGui.AddEdit("x195 y310 w45", AUTO_CODE_LINE_DELAY)
-    autoCodeGui.AddText("x243 y314 w18", "ms")
+    ; --- Right column: timing ---
+    autoCodeGui.SetFont("s8 Bold", "Segoe UI")
+    autoCodeGui.Add("Text", "x502 y204 w486", "TIMING")
+    autoCodeGui.SetFont("s9 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x502 y226 w110", "Action delay:")
+    autoCodeDelayEdit := autoCodeGui.Add("Edit", "x614 y222 w70 h21", AUTO_CODE_ACTION_DELAY)
+    autoCodeGui.Add("Text", "x690 y226 w30", "ms")
+    autoCodeGui.Add("Text", "x502 y254 w110", "Line delay:")
+    autoCodeLineDelayEdit := autoCodeGui.Add("Edit", "x614 y250 w70 h21", AUTO_CODE_LINE_DELAY)
+    autoCodeGui.Add("Text", "x690 y254 w30", "ms")
 
-    btnStart := autoCodeGui.AddButton("x10 y342 w145 h30", "START (F5)")
-    btnStop := autoCodeGui.AddButton("x165 y342 w145 h30", "STOP (ESC)")
+    ; --- Right column: live status (mirrors the main window status row) ---
+    autoCodeGui.SetFont("s8 Bold", "Segoe UI")
+    autoCodeGui.Add("Text", "x502 y300 w486", "STATUS")
+    autoCodeGui.SetFont("s9 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x502 y322 w110", "Active Macro:")
+    autoCodeGui.SetFont("s9 Bold", "Segoe UI")
+    autoCodeActiveText := autoCodeGui.Add("Text", "x614 y322 w374 h22", "None")
+
+    ; --- Divider ---
+    autoCodeGui.Add("Text", "x8 y436 w984 h1 +0x10")
+
+    ; --- Footer: Start / Stop + hint (same style as main window) ---
+    btnStart := autoCodeGui.Add("Button", "x12 y446 w145 h30", "START (F5)")
+    btnStop := autoCodeGui.Add("Button", "x165 y446 w145 h30", "STOP (ESC)")
     btnStart.OnEvent("Click", (*) => AutoCodeStart())
     btnStop.OnEvent("Click", (*) => AutoCodeStop())
+    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x320 y454 w676", "F1/F2/F3 = Set | F5 = Start | ESC = Stop")
 
-    autoCodeGui.AddText("x10 y380 w300 h25 Center", "F1/F2/F3 = Set | F5 = Start | ESC = Stop")
+    autoCodeGui.SetFont("s8 Norm", "Segoe UI")
+    autoCodeGui.Add("Text", "x12 y486 w980", "Note: only the game window is clicked; each code is typed with Ctrl+A and Ctrl+V into the P1 field.")
+
     autoCodeGui.OnEvent("Close", (*) => AutoCodeHideGui())
 }
 
@@ -1022,12 +1064,63 @@ AutoCodeWaitForP1NormalColor() {
 
 AutoCodeParseCodes(raw) {
     codes := []
+    for _, code in AutoCodeExtractCodes(raw)
+        codes.Push(code)
+    return codes
+}
+
+; Extracts only redemption codes from pasted text.
+; Drops markdown fences, prose, URLs and blank lines, keeping only lines that
+; consist of a single code token. Duplicates are removed, order preserved.
+AutoCodeExtractCodes(raw) {
+    codes := []
+    seen := Map()
+
     Loop Parse, raw, "`n", "`r" {
-        code := Trim(A_LoopField)
-        if code != ""
-            codes.Push(code)
+        code := AutoCodeCleanCodeLine(A_LoopField)
+        if code = "" || seen.Has(code)
+            continue
+        seen[code] := true
+        codes.Push(code)
     }
     return codes
+}
+
+; Returns the line as a code when the whole line is exactly one code token.
+; Skips ``` fences and strips bullets, backticks, asterisks and trailing punctuation.
+AutoCodeCleanCodeLine(line) {
+    line := Trim(line, " `t")
+    if line = ""
+        return ""
+
+    ; Skip markdown code fences / inline backticks.
+    if RegExMatch(line, "^" Chr(96) "+$") || RegExMatch(line, "^" Chr(96) "{3,}")
+        return ""
+
+    ; Strip list bullets and surrounding markdown emphasis.
+    line := RegExReplace(line, "^(\s*[-*+•>]\s+)+", "")
+    line := RegExReplace(line, "^\d+[.)]\s+", "")
+    line := Trim(line, " `t" Chr(96) "*")
+    ; Drop trailing punctuation such as "." "," ":" ";".
+    line := RegExReplace(line, "[.,;:]+$", "")
+
+    if RegExMatch(line, "^[0-9A-Za-z_-]{4,}$")
+        return line
+    return ""
+}
+
+AutoCodeFormatCodeList() {
+    global autoCodeCodeBox
+    if !IsObject(autoCodeCodeBox)
+        return
+
+    codes := AutoCodeExtractCodes(autoCodeCodeBox.Value)
+    result := ""
+    for _, code in codes
+        result .= (result = "" ? "" : "`n") code
+
+    autoCodeCodeBox.Value := result
+    autoCodeCodeBox.Focus()
 }
 
 AutoCodeStart() {
