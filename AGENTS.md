@@ -28,7 +28,7 @@ The script is monolithic. To add a macro you must touch four places in `WhereWin
 - Macros are mutually exclusive (`activeMacro` global). `Esc` sets `stopRequested` and breaks out of loops via `SleepChecked`.
 
 ## Tunable parameters
-- `RunBeefTendon()` contains `GameHold(key, ms)` movement timings under `; --- walk to drops ---` and `; --- reposition for next loop ---`. These are **session-dependent** because enemy respawn positions shift; they are the primary values users tweak per login. Changing them in the source is expected.
+- Beef Tendon movement timings and cooldown wait live in `BEEF_TENDON_FIELDS` (defaults) and are edited through the **Config** sub window next to the Farm Beef Tendon row, not in `RunBeefTendon()`. Persisted in `WWM_Settings.ini` under `[BeefTendon]`; **RESET DEFAULTS** restores the array defaults.
 
 ## MacroRecorder folder
 Contains `.mrf` files for the [Macro Recorder](https://www.macrorecorder.com/) tool. These are visual alternatives for non-programmers and are **not** the primary automation path. The Beef Tendon Macro Recorder workflow is known to be unreliable since game v1.7 (rapid key taps no longer move the character predictably). Prefer AutoHotkey for any timing-critical macro.

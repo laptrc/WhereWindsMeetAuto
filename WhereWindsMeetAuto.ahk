@@ -69,7 +69,26 @@ global autoCodeCurrentProfile := ""
 global autoCodeProfileSyncing := false
 
 global toxicPowderWbwWaitEdit := 0
-global beefTendonWaitEdit := 0
+
+; Farm Beef Tendon — tunable movement holds and cooldown wait. Edited through
+; the Config sub window, persisted in WWM_Settings.ini under [BeefTendon].
+; Every field's `def` is the source default used by the RESET button.
+global BEEF_TENDON_SECTION := "BeefTendon"
+global BEEF_TENDON_FIELDS := [
+    { key: "WalkS", label: "Move Down:", def: 500, section: "walk" },
+    { key: "WalkA", label: "Move Left:", def: 500, section: "walk" },
+    { key: "WalkW", label: "Move Up:", def: 1250, section: "walk" },
+    { key: "WalkD", label: "Move Right:", def: 750, section: "walk" },
+    { key: "ReposA", label: "Move Left:", def: 750, section: "repos" },
+    { key: "ReposS", label: "Move Down:", def: 1500, section: "repos" },
+    { key: "ReposD", label: "Move Right:", def: 500, section: "repos" },
+    { key: "ReposW", label: "Move Up:", def: 1250, section: "repos" },
+    { key: "Cooldown", label: "Cooldown wait:", def: 10000, section: "timing" },
+]
+global beefTendonCfg := Map()
+global beefTendonConfigGui := 0
+global beefTendonConfigEdits := 0
+global beefTendonConfigActiveText := 0
 
 ; Loads the saved game window title (falls back to the default if missing/empty).
 LoadGameTitleSetting() {
@@ -105,6 +124,8 @@ MigrateLegacyAutoCodeIni() {
 MigrateLegacyAutoCodeIni()
 
 LoadSettings()
+
+LoadBeefTendonSettings()
 
 LoadGameTitleSetting()
 
@@ -298,16 +319,10 @@ RunToxicPowderSilkbind(*) {
 }
 
 RunBeefTendon(*) {
-    global stopRequested, beefTendonWaitEdit
+    global stopRequested, beefTendonCfg
     if !StartMacro("Farm Beef Tendon")
         return
-    cooldownMs := 10000
-    if IsObject(beefTendonWaitEdit) {
-        try cooldownMs := Integer(beefTendonWaitEdit.Value)
-        catch
-            cooldownMs := 10000
-        cooldownMs := Max(0, cooldownMs)
-    }
+    cfg := BeefTendonValues()
     loop {
         if stopRequested
             break
@@ -324,20 +339,20 @@ RunBeefTendon(*) {
         GameSend "q"
         SleepChecked 3000
         ; --- walk to drops ---
-        GameHold("s", 500)
-        GameHold("a", 500)
-        GameHold("w", 1250)
-        GameHold("d", 750)
+        GameHold("s", cfg["WalkS"])
+        GameHold("a", cfg["WalkA"])
+        GameHold("w", cfg["WalkW"])
+        GameHold("d", cfg["WalkD"])
         ; --- loot drops ---
         SleepChecked 200
         GameSend "f"
         ; --- reposition for next loop ---
-        GameHold("a", 750)
-        GameHold("s", 1500)
-        GameHold("d", 500)
-        GameHold("w", 1250)
+        GameHold("a", cfg["ReposA"])
+        GameHold("s", cfg["ReposS"])
+        GameHold("d", cfg["ReposD"])
+        GameHold("w", cfg["ReposW"])
         ; --- wait for cooldown ---
-        SleepChecked cooldownMs
+        SleepChecked cfg["Cooldown"]
     }
     StopMacro()
 }
@@ -576,13 +591,11 @@ for i, feat in features {
 
     if feat.name = "⚠️ Farm Beef Tendon" {
         AppGui.SetFont("s8 Norm", "Segoe UI")
-        AppGui.Add("Text", "x" (x + 12) " y" rowY " w120 h21", "Cooldown wait:")
-        global beefTendonWaitEdit := AppGui.AddEdit("x" (x + 132) " y" rowY " w70 h21", "10000")
-        beefTendonWaitEdit.OnEvent("Change", SaveWaitSettings)
-        AppGui.Add("Text", "x" (x + 206) " y" (rowY + 2) " w30 h21", "ms")
+        btnBeefConfig := AppGui.Add("Button", "x" (x + 12) " y" (rowY - 1) " w90 h23", "Config")
+        btnBeefConfig.OnEvent("Click", (*) => BeefTendonShowConfig())
+        AppGui.Add("Text", "x" (x + 110) " y" (rowY + 3) " w360 h21", "Movement timings + cooldown wait")
         rowY += 24
     }
-
     rowY += 12
     colY[c] := rowY
 }
@@ -627,11 +640,13 @@ A_TrayMenu.Default := "Show"
 ; =============================================================================
 
 UpdateUI() {
-    global activeMacro, activeLabel, autoCodeActiveText
+    global activeMacro, activeLabel, autoCodeActiveText, beefTendonConfigActiveText
     text := (activeMacro != "") ? activeMacro : "None"
     activeLabel.Text := text
     if IsObject(autoCodeActiveText)
         autoCodeActiveText.Text := text
+    if IsObject(beefTendonConfigActiveText)
+        beefTendonConfigActiveText.Text := text
 }
 
 AutoDismissMonthlyPassPopup() {
@@ -1300,7 +1315,7 @@ SaveSettings() {
     global autoCodeP1X, autoCodeP1Y, autoCodeP1Color, autoCodeP1Set
     global autoCodeP2X, autoCodeP2Y, autoCodeP2Set
     global autoCodeP3X, autoCodeP3Y, autoCodeP3Set
-    global toxicPowderWbwWaitEdit, beefTendonWaitEdit
+    global toxicPowderWbwWaitEdit
 
     profileName := AutoCodeEnsureProfile(autoCodeCurrentProfile)
     autoCodeCurrentProfile := profileName
@@ -1320,15 +1335,6 @@ SaveSettings() {
                 toxicPowderWbwWait := 10000
             toxicPowderWbwWait := Max(0, toxicPowderWbwWait)
             IniWrite(toxicPowderWbwWait, AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
-        }
-
-        if IsObject(beefTendonWaitEdit) {
-            beefTendonWait := 10000
-            try beefTendonWait := Integer(beefTendonWaitEdit.Value)
-            catch
-                beefTendonWait := 10000
-            beefTendonWait := Max(0, beefTendonWait)
-            IniWrite(beefTendonWait, AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
         }
 
         IniWrite(profileName, AUTO_CODE_CONFIG, "META", "CurrentProfile")
@@ -1412,7 +1418,7 @@ LoadSettings() {
 ; Reads the saved cooldown waits and pushes them into the GUI edit controls.
 ; Must be called after the main GUI has been created.
 ApplyLoadedWaitSettings() {
-    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit, beefTendonWaitEdit
+    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit
 
     if IsObject(toxicPowderWbwWaitEdit) {
         try toxicPowderWbwWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit", "10000"))
@@ -1420,18 +1426,11 @@ ApplyLoadedWaitSettings() {
             toxicPowderWbwWait := 10000
         toxicPowderWbwWaitEdit.Value := Max(0, toxicPowderWbwWait)
     }
-
-    if IsObject(beefTendonWaitEdit) {
-        try beefTendonWait := Integer(IniRead(AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit", "10000"))
-        catch
-            beefTendonWait := 10000
-        beefTendonWaitEdit.Value := Max(0, beefTendonWait)
-    }
 }
 
 ; Persists the cooldown wait inputs immediately when the user edits them.
 SaveWaitSettings(*) {
-    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit, beefTendonWaitEdit
+    global AUTO_CODE_CONFIG, toxicPowderWbwWaitEdit
 
     if IsObject(toxicPowderWbwWaitEdit) {
         try toxicPowderWbwWait := Integer(toxicPowderWbwWaitEdit.Value)
@@ -1439,13 +1438,183 @@ SaveWaitSettings(*) {
             return
         IniWrite(Max(0, toxicPowderWbwWait), AUTO_CODE_CONFIG, "Settings", "toxicPowderWbwWaitEdit")
     }
+}
 
-    if IsObject(beefTendonWaitEdit) {
-        try beefTendonWait := Integer(beefTendonWaitEdit.Value)
-        catch
-            return
-        IniWrite(Max(0, beefTendonWait), AUTO_CODE_CONFIG, "Settings", "beefTendonWaitEdit")
+; =============================================================================
+; Farm Beef Tendon — tunable settings (movement holds + cooldown wait)
+; =============================================================================
+
+; Finds the field descriptor for key (or "" when unknown).
+BeefTendonField(key) {
+    global BEEF_TENDON_FIELDS
+    for _, f in BEEF_TENDON_FIELDS {
+        if f.key = key
+            return f
     }
+    return ""
+}
+
+; Pushes every field's default into the live settings map.
+BeefTendonResetDefaults() {
+    global BEEF_TENDON_FIELDS, beefTendonCfg
+    for _, f in BEEF_TENDON_FIELDS
+        beefTendonCfg[f.key] := f.def
+}
+
+; Reads WWM_Settings.ini over the defaults. Missing/invalid values keep the
+; default so a fresh install behaves exactly like the hard-coded macro did.
+LoadBeefTendonSettings() {
+    global AUTO_CODE_CONFIG, BEEF_TENDON_SECTION, BEEF_TENDON_FIELDS, beefTendonCfg
+    BeefTendonResetDefaults()
+    if !FileExist(AUTO_CODE_CONFIG)
+        return
+    for _, f in BEEF_TENDON_FIELDS {
+        saved := IniRead(AUTO_CODE_CONFIG, BEEF_TENDON_SECTION, f.key, "")
+        if saved = ""
+            continue
+        try value := Integer(saved)
+        catch
+            continue
+        beefTendonCfg[f.key] := Max(0, value)
+    }
+}
+
+; Writes every field's current value to WWM_Settings.ini.
+SaveBeefTendonSettings() {
+    global AUTO_CODE_CONFIG, BEEF_TENDON_SECTION, BEEF_TENDON_FIELDS, beefTendonCfg
+    for _, f in BEEF_TENDON_FIELDS
+        IniWrite(beefTendonCfg[f.key], AUTO_CODE_CONFIG, BEEF_TENDON_SECTION, f.key)
+}
+
+; Live value for key, falling back to the field default if unknown.
+BeefTendonValue(key) {
+    global beefTendonCfg
+    if beefTendonCfg.Has(key)
+        return beefTendonCfg[key]
+    f := BeefTendonField(key)
+    return (f = "") ? 0 : f.def
+}
+
+; Snapshot of all values, handed to RunBeefTendon() each loop so mid-run
+; edits in the Config window take effect on the next cycle.
+BeefTendonValues() {
+    global BEEF_TENDON_FIELDS, beefTendonCfg
+    values := Map()
+    for _, f in BEEF_TENDON_FIELDS
+        values[f.key] := BeefTendonValue(f.key)
+    return values
+}
+
+BeefTendonShowConfig() {
+    global beefTendonConfigGui
+    if !IsObject(beefTendonConfigGui)
+        BeefTendonCreateConfigGui()
+    BeefTendonRefreshConfigEdits()
+    beefTendonConfigGui.Show("w560")
+}
+
+BeefTendonCreateConfigGui() {
+    global APP_TITLE, beefTendonConfigGui, beefTendonConfigEdits, BEEF_TENDON_FIELDS
+    global beefTendonConfigActiveText
+
+    beefTendonConfigGui := Gui("-Resize", APP_TITLE " — Farm Beef Tendon")
+    beefTendonConfigEdits := Map()
+
+    ; --- Status row (same style as the main window) ---
+    beefTendonConfigGui.SetFont("s9 Norm", "Segoe UI")
+    beefTendonConfigGui.Add("Text", "x12 y15 w98", "Active Macro:")
+    beefTendonConfigGui.SetFont("s10 Bold", "Segoe UI")
+    beefTendonConfigActiveText := beefTendonConfigGui.Add("Text", "x113 y14 w435", "None")
+
+    ; --- Divider ---
+    beefTendonConfigGui.Add("Text", "x8 y34 w544 h1 +0x10")
+
+    ; --- Column headers (2 columns of movement holds) ---
+    beefTendonConfigGui.SetFont("s8 Bold", "Segoe UI")
+    beefTendonConfigGui.Add("Text", "x12 y44 w264", "WALK TO DROPS")
+    beefTendonConfigGui.Add("Text", "x292 y44 w264", "REPOSITION FOR NEXT LOOP")
+
+    colX := [12, 292]
+    colY := [64, 64]
+    timingY := 0
+    for _, f in BEEF_TENDON_FIELDS {
+        if f.section = "timing" {
+            ; Full-width TIMING block, placed below both movement columns.
+            dividerY := Max(colY[1], colY[2]) + 4
+            beefTendonConfigGui.Add("Text", "x8 y" dividerY " w544 h1 +0x10")
+            timingY := dividerY + 12
+            beefTendonConfigGui.SetFont("s8 Bold", "Segoe UI")
+            beefTendonConfigGui.Add("Text", "x12 y" timingY " w524", "COOLDOWN")
+            beefTendonConfigGui.SetFont("s8 Norm", "Segoe UI")
+            timingY += 22
+            beefTendonConfigGui.Add("Text", "x12 y" (timingY + 3) " w90 h21", f.label)
+            edit := beefTendonConfigGui.Add("Edit", "x106 y" timingY " w70 h21", String(BeefTendonValue(f.key)))
+            edit.OnEvent("Change", BeefTendonOnConfigEdited)
+            beefTendonConfigEdits[f.key] := edit
+            beefTendonConfigGui.Add("Text", "x180 y" (timingY + 3) " w30 h21", "ms")
+            timingY += 26
+            continue
+        }
+
+        c := (f.section = "walk") ? 1 : 2
+        x := colX[c]
+        y := colY[c]
+        beefTendonConfigGui.Add("Text", "x" x " y" (y + 3) " w90 h21", f.label)
+        edit := beefTendonConfigGui.Add("Edit", "x" (x + 94) " y" y " w70 h21", String(BeefTendonValue(f.key)))
+        edit.OnEvent("Change", BeefTendonOnConfigEdited)
+        beefTendonConfigEdits[f.key] := edit
+        beefTendonConfigGui.Add("Text", "x" (x + 168) " y" (y + 3) " w30 h21", "ms")
+        colY[c] := y + 26
+    }
+
+    ; --- Divider ---
+    rowY := timingY + 6
+    beefTendonConfigGui.Add("Text", "x8 y" rowY " w544 h1 +0x10")
+    rowY += 10
+
+    ; --- Footer: RESET + hint ---
+    btnReset := beefTendonConfigGui.Add("Button", "x12 y" rowY " w120 h26", "RESET DEFAULTS")
+    btnReset.OnEvent("Click", (*) => BeefTendonResetFromConfig())
+    beefTendonConfigGui.SetFont("s8 Norm", "Segoe UI")
+    beefTendonConfigGui.Add("Text", "x144 y" (rowY + 6) " w400", "Edits are saved immediately. RESET restores the built-in timings.")
+    rowY += 34
+    beefTendonConfigGui.SetFont("s8 Norm", "Segoe UI")
+    beefTendonConfigGui.Add("Text", "x12 y" rowY " w540", "Increase a value if the character falls short; decrease it if it overshoots.")
+
+    beefTendonConfigGui.OnEvent("Close", (*) => beefTendonConfigGui.Hide())
+}
+
+; Applies the value typed in one Config edit to the live settings map + INI.
+BeefTendonOnConfigEdited(ctrl, *) {
+    global BEEF_TENDON_FIELDS, beefTendonConfigEdits, beefTendonCfg
+    for _, f in BEEF_TENDON_FIELDS {
+        if beefTendonConfigEdits.Has(f.key) && beefTendonConfigEdits[f.key] = ctrl {
+            try value := Integer(ctrl.Value)
+            catch
+                return
+            beefTendonCfg[f.key] := Max(0, value)
+            SaveBeefTendonSettings()
+            return
+        }
+    }
+}
+
+; Pushes the live values into the Config edits (used when the window opens).
+BeefTendonRefreshConfigEdits() {
+    global BEEF_TENDON_FIELDS, beefTendonConfigEdits
+    if IsObject(beefTendonConfigEdits) {
+        for _, f in BEEF_TENDON_FIELDS {
+            if beefTendonConfigEdits.Has(f.key)
+                beefTendonConfigEdits[f.key].Value := String(BeefTendonValue(f.key))
+        }
+    }
+}
+
+; RESET button: every Farm Beef Tendon field goes back to its built-in default.
+BeefTendonResetFromConfig() {
+    BeefTendonResetDefaults()
+    SaveBeefTendonSettings()
+    BeefTendonRefreshConfigEdits()
 }
 
 AutoCodeHotkeysEnabled() {

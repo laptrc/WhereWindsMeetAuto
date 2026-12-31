@@ -60,15 +60,20 @@ AutoHotkey v2 automation script for _Where Winds Meet_ with a GUI launcher and h
 
 ## ⚠️ Farm Beef Tendon
 
-> ⚠️ Enemy respawn position changes between sessions, so movement timings
-> usually need tweaking after each login.
-
 ### AutoHotkey
 
 The macro walks the character along a fixed path to collect drops using
 `GameHold(key, ms)` (hold a movement key for a set duration, then release).
 
-Edit the `GameHold` durations under the `; --- walk to drops ---` and `; --- reposition for next loop ---` comments in `RunBeefTendon()` to match your current tower layout. Increase the value if the character falls short; decrease if it overshoots.
+Click **Config** next to the Farm Beef Tendon row in the main window to open
+its sub window. Every movement hold (walk to drops + reposition) and the
+cooldown wait can be edited there.
+
+- Values are saved immediately to `WWM_Settings.ini` (`[BeefTendon]`) and loaded on the next start.
+- **RESET DEFAULTS** puts every Farm Beef Tendon field back to the built-in values (`500/500/1250/750` walking, `750/1500/500/1250` reposition, `10000` ms cooldown).
+- Increase a value if the character falls short; decrease it if it overshoots. Edits also apply to a run already in progress (from the next loop cycle).
+
+    ![Farm Beef Tendon Config](assets/FarmBeefTendonConfig.png)
 
 ### Macro Recorder (not recommended)
 
